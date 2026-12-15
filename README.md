@@ -45,6 +45,8 @@ Home features one item to resume or play, then Continue Watching, Next Up and th
 
 Files play directly when the headset can decode them, and the server converts the rest. Styled ASS subtitles keep their fonts, positioning and animation. Intros, credits, recaps and previews can be skipped automatically, offered as a button, or left alone. Playback pauses when you take the headset off, progress is reported to the server, and other Jellyfin clients can cast to Hotaru. The next episode starts after a short countdown you can skip or cancel, and after three in a row with no input Hotaru asks whether you are still watching.
 
+When Jellyfin groups several files into one movie, open its details to pick a part or resume where you left off. With autoplay on, each part starts as soon as the last one ends. Jellyfin tracks progress separately for each part. **From start** returns to the first file.
+
 ## The cinema
 
 **Watch in immersive** moves what is playing from the window to the cinema without restarting it, and **Watch in window** brings it back. Grab the screen to move and resize it; it stays where you leave it, even after Hotaru restarts, and **Recenter** puts it back in front of you, tilted to face you when you are lying down.

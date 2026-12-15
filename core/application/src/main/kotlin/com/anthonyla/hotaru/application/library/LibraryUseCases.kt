@@ -7,6 +7,7 @@ import com.anthonyla.hotaru.application.map
 import com.anthonyla.hotaru.application.onSuccess
 import com.anthonyla.hotaru.application.Outcome
 import com.anthonyla.hotaru.application.ports.ItemQuery
+import com.anthonyla.hotaru.application.ports.LibraryGateway
 import com.anthonyla.hotaru.application.ports.LibrarySort
 import com.anthonyla.hotaru.application.ports.Page
 import com.anthonyla.hotaru.application.session.ActiveSession
@@ -20,6 +21,7 @@ import com.anthonyla.hotaru.domain.ItemKind
 import com.anthonyla.hotaru.domain.LibraryView
 import com.anthonyla.hotaru.domain.MediaItem
 import com.anthonyla.hotaru.domain.Series
+import com.anthonyla.hotaru.domain.VideoPart
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -134,7 +136,16 @@ data class ItemDetail(
     val children: List<MediaItem>,
     val episodes: List<Episode>,
     val similar: List<MediaItem>,
+    val parts: Outcome<List<VideoPart>> = emptyList<VideoPart>().success(),
 )
+
+internal suspend fun LibraryGateway.partsFor(item: MediaItem): Outcome<List<VideoPart>> {
+    if (!item.isPlayable || item.partCount < 2) return emptyList<VideoPart>().success()
+    return additionalParts(item.id).map { parts ->
+        parts.filter { it.isPlayable && it.id != item.id }.distinctBy { it.id }
+            .mapIndexed { index, part -> VideoPart(item, index + 2, part) }
+    }
+}
 
 class LoadItemDetail @Inject constructor(private val sessions: SessionManager, private val cache: ItemCache) {
     /** Only this full fetch fills the cache: list endpoints return partial items (no people, at most overview and genres). */
@@ -152,6 +163,7 @@ class LoadItemDetail @Inject constructor(private val sessions: SessionManager, p
         fullItem(active, id).flatMap { item ->
             val library = active.connection.library
             coroutineScope {
+                val parts = async { library.partsFor(item) }
                 val children = async {
                     when {
                         !item.isFolder -> emptyList()
@@ -168,6 +180,7 @@ class LoadItemDetail @Inject constructor(private val sessions: SessionManager, p
                     children = children.await(),
                     episodes = episodes.await(),
                     similar = similar.await(),
+                    parts = parts.await(),
                 ).success()
             }
         }

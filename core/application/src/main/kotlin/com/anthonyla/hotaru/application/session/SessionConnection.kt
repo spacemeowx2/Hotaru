@@ -31,6 +31,7 @@ internal class SessionConnection(
         override suspend fun items(query: ItemQuery) = request { connection.library.items(query) }
         override suspend fun itemsInOrder(ids: List<ItemId>) = request { connection.library.itemsInOrder(ids) }
         override suspend fun item(id: ItemId) = request { connection.library.item(id) }
+        override suspend fun additionalParts(id: ItemId) = request { connection.library.additionalParts(id) }
         override suspend fun resume(limit: Int) = request { connection.library.resume(limit) }
         override suspend fun nextUp(limit: Int) = request { connection.library.nextUp(limit) }
         override suspend fun latest(viewId: ItemId, limit: Int) = request { connection.library.latest(viewId, limit) }

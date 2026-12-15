@@ -17,6 +17,7 @@ import com.anthonyla.hotaru.domain.Season
 import com.anthonyla.hotaru.domain.Series
 import com.anthonyla.hotaru.domain.Ticks
 import com.anthonyla.hotaru.domain.UserData
+import com.anthonyla.hotaru.domain.VideoPart
 import com.anthonyla.hotaru.presentation.ScreenEffect
 import com.anthonyla.hotaru.presentation.userMessage
 import com.anthonyla.hotaru.presentation.ViewModel
@@ -29,6 +30,8 @@ data class DetailState(
     val itemId: ItemId,
     val item: MediaItem? = null,
     val children: List<MediaItem> = emptyList(),
+    val parts: List<VideoPart> = emptyList(),
+    val partsError: String? = null,
     val episodes: List<Episode> = emptyList(),
     val similar: List<MediaItem> = emptyList(),
     val selectedSeasonId: ItemId? = null,
@@ -42,12 +45,22 @@ data class DetailState(
 
     val childCards: List<MediaItem> get() = if (item is Series) emptyList() else children
 
+    val partQueue: List<MediaItem> = if (parts.isEmpty()) emptyList() else listOfNotNull(item) + parts
+
     val nextUp: Episode? get() = episodes.nextUp()
-    val summary: ItemSummary? get() = item?.let(ItemSummary::of)
+    val summary: ItemSummary? get() {
+        val item = item ?: return null
+        val summary = ItemSummary.of(item)
+        if (partQueue.isEmpty()) return summary
+        val runtimes = partQueue.mapNotNull { it.runtime }
+        val total = runtimes.takeIf { it.size == item.partCount }?.reduce(Ticks::plus)
+        return summary.copy(runtime = DisplayTitles.runtime(total))
+    }
     val isFavorite: Boolean get() = item?.isFavorite == true
     val isPlayed: Boolean get() = item?.isPlayed == true
     val playTarget: MediaItem? get() {
         val item = item ?: return null
+        partQueue.firstOrNull { ResumePolicy.resumePoint(it) != null }?.let { return it }
         return if (item.isPlayable) item else nextUp ?: children.firstOrNull { it.isPlayable }
     }
     val canPlay: Boolean get() = playTarget != null
@@ -57,7 +70,9 @@ data class DetailState(
     val playLabel: String get() {
         val resume = resumePoint
         val next = nextUp
+        val part = playTarget as? VideoPart
         return when {
+            part != null && resume != null -> "Resume Part ${part.number} · ${DisplayTitles.clock(resume)}"
             item?.isPlayable == false && next != null -> "${if (resume != null) "Resume" else "Play"} ${DisplayTitles.episodeCode(next) ?: "next"}"
             resume != null -> "Resume ${DisplayTitles.clock(resume)}"
             else -> "Play"
@@ -100,7 +115,15 @@ class DetailViewModel(
                 is Outcome.Success -> {
                     val d = r.value
                     update { st ->
-                        val loaded = st.copy(item = d.item, children = d.children, episodes = d.episodes, similar = d.similar, isLoading = false, error = null)
+                        val loaded = st.copy(
+                            item = d.item, children = d.children, episodes = d.episodes, similar = d.similar,
+                            parts = d.parts.getOrNull().orEmpty(),
+                            partsError = when (val result = d.parts) {
+                                is Outcome.Failure -> "Could not load the other parts. ${result.error.userMessage()}"
+                                is Outcome.Success -> if (d.item.isPlayable && result.value.size + 1 < d.item.partCount) "Some parts are missing from Jellyfin." else null
+                            },
+                            isLoading = false, error = null,
+                        )
                         val kept = st.selectedSeasonId?.takeIf { id -> d.children.any { it.id == id } }
                         loaded.copy(selectedSeasonId = kept ?: loaded.nextUp?.seasonId ?: d.children.firstOrNull { it is Season }?.id)
                     }
@@ -118,6 +141,7 @@ class DetailViewModel(
                     st.copy(
                         item = st.item?.withUserData(id, data),
                         children = st.children.withUserData(id, data),
+                        parts = st.parts.withUserData(id, data),
                         episodes = st.episodes.withUserData(id, data),
                         similar = st.similar.withUserData(id, data),
                     )
@@ -130,7 +154,7 @@ class DetailViewModel(
         val item = current.item
         when (intent) {
             DetailIntent.Play -> current.playTarget?.let { play(it, fromStart = false) }
-            DetailIntent.PlayFromStart -> current.playTarget?.let { play(it, fromStart = true) }
+            DetailIntent.PlayFromStart -> (current.partQueue.firstOrNull() ?: current.playTarget)?.let { play(it, fromStart = true) }
             DetailIntent.ToggleFavorite -> item?.let { i -> val favorite = !current.isFavorite; changeUserData { setFavorite(i.id, favorite) } }
             DetailIntent.TogglePlayed -> item?.let { i -> val played = !current.isPlayed; changeUserData { setPlayed(i.id, played) } }
             is DetailIntent.OpenChild -> if (intent.item.isPlayable) play(intent.item, fromStart = false) else emit(ScreenEffect.OpenItem(intent.item.id))
@@ -148,6 +172,7 @@ class DetailViewModel(
     private fun play(item: MediaItem, fromStart: Boolean) = emit(ScreenEffect.Play(item, fromStart, playQueue(item)))
 
     private fun playQueue(target: MediaItem): List<MediaItem> {
+        if (current.parts.isNotEmpty()) return current.partQueue
         val episodes = current.episodes
         if (episodes.any { it.id == target.id }) return episodes
         val playable = current.children.filter { it.isPlayable }

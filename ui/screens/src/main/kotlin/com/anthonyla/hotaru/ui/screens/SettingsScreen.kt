@@ -77,7 +77,7 @@ internal fun SettingsScreen(vm: SettingsViewModel) {
                     Separator()
                     SettingRow("Force SDR output", s.isSdrForced) { v -> set { it.copy(isSdrForced = v) } }
                     Separator()
-                    SettingRow("Autoplay next episode", s.isAutoplayEnabled) { v -> set { it.copy(isAutoplayEnabled = v) } }
+                    SettingRow("Autoplay next episode or part", s.isAutoplayEnabled) { v -> set { it.copy(isAutoplayEnabled = v) } }
                 }
 
                 SettingsGroup("Skip segments") {

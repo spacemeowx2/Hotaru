@@ -133,7 +133,10 @@ internal class Media3Player(
                 delay(POSITION_POLL_INTERVAL)
             }
         }
-        logger.info(TAG) { "load ${plan.method} hls=${plan.isHls} start=${plan.startAt.milliseconds}ms audio=${plan.audioStreamIndex} subtitle=${plan.subtitleStreamIndex}" }
+        logger.info(TAG) {
+            "load ${plan.method} hls=${plan.isHls} start=${plan.startAt.milliseconds}ms audio=${plan.audioStreamIndex} " +
+                "subtitle=${plan.subtitleStreamIndex} stereo=${plan.stereo} projection=${plan.projection}"
+        }
     }
 
     private fun publishState() {

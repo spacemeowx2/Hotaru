@@ -6,6 +6,7 @@ import com.anthonyla.hotaru.application.ports.QuickConnectState
 import com.anthonyla.hotaru.domain.Account
 import com.anthonyla.hotaru.domain.DeviceId
 import com.anthonyla.hotaru.domain.ItemId
+import com.anthonyla.hotaru.domain.ItemKind
 import com.anthonyla.hotaru.domain.MediaSourceId
 import com.anthonyla.hotaru.domain.OpaqueUrl
 import com.anthonyla.hotaru.domain.ServerId
@@ -33,8 +34,9 @@ import kotlin.test.assertNull
 
 private const val BASE_URL = "https://jellyfin.test"
 
-private fun api(status: Int = 200, body: String = ""): ApiClient {
+private fun api(status: Int = 200, body: String = "", onPath: (String) -> Unit = {}): ApiClient {
     val okHttp = OkHttpClient.Builder().addInterceptor { chain ->
+        onPath(chain.request().url.encodedPath)
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(status).message("").body(body.toResponseBody()).build()
     }.build()
     val jellyfin = createJellyfin {
@@ -72,6 +74,20 @@ class GatewaysTest {
         val body = """{"Items":[{"Id":"${second.value}","Name":"B","Type":"Movie"},{"Id":"${first.value}","Name":"A","Type":"Movie"}],"TotalRecordCount":2,"StartIndex":0}"""
         val library = JellyfinLibraryGateway(api(body = body))
         assertEquals(listOf(first, second), library.itemsInOrder(listOf(first, second, gone)).getOrNull()?.map { it.id })
+    }
+
+    @Test
+    fun `a movie advertises its parts and Jellyfin returns the extra videos in playback order`() = runTest {
+        val (second, third) = (2..3).map { ItemId("00000000-0000-0000-0000-00000000000$it") }
+        val movie = """{"Id":"${item.value}","Name":"Coastal Walk","Type":"Movie","PartCount":3}"""
+        assertEquals(3, JellyfinLibraryGateway(api(body = movie)).item(item).getOrNull()?.partCount)
+        val body = """{"Items":[{"Id":"${second.value}","Name":"Z","Type":"Video"},{"Id":"${third.value}","Name":"A","Type":"Video"}],"TotalRecordCount":2,"StartIndex":0}"""
+        var path = ""
+        val parts = JellyfinLibraryGateway(api(body = body) { path = it }).additionalParts(item).getOrNull()
+        assertEquals("/Videos/${item.value.replace("-", "")}/AdditionalParts", path.replace("-", ""))
+        assertEquals(listOf(second, third), parts?.map { it.id })
+        assertEquals(ItemKind.Video, parts?.first()?.kind)
+        assertEquals(1, parts?.first()?.partCount)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.anthonyla.hotaru.presentation
 
+import com.anthonyla.hotaru.application.AppError
 import com.anthonyla.hotaru.application.playback.PlaybackRequest
 import com.anthonyla.hotaru.application.ports.ServerEvent
 import com.anthonyla.hotaru.domain.Episode
@@ -7,9 +8,13 @@ import com.anthonyla.hotaru.domain.GenericItem
 import com.anthonyla.hotaru.domain.ItemId
 import com.anthonyla.hotaru.domain.ItemKind
 import com.anthonyla.hotaru.domain.Movie
+import com.anthonyla.hotaru.domain.Projection
 import com.anthonyla.hotaru.domain.Season
+import com.anthonyla.hotaru.domain.StereoLayout
 import com.anthonyla.hotaru.domain.Ticks
 import com.anthonyla.hotaru.domain.ticks
+import com.anthonyla.hotaru.domain.UserData
+import com.anthonyla.hotaru.domain.Video3DFormat
 import com.anthonyla.hotaru.presentation.library.DetailIntent
 import com.anthonyla.hotaru.presentation.library.EpisodeRowContent
 import com.anthonyla.hotaru.testing.ApplicationHarness
@@ -30,6 +35,68 @@ import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DetailViewModelTest {
+    @Test
+    fun `movie detail resumes a later part, can start over, and queues the videos once`() = runTest {
+        val h = ApplicationHarness(backgroundScope)
+        val movie = Movie(
+            ItemId("walk"), "Coastal Walk", runtime = 25.minutes.ticks, partCount = 3,
+            video3DFormat = Video3DFormat.HalfSideBySide, mediaSourceName = "Coastal Walk [vr180] - cd1",
+        )
+        val second = GenericItem(ItemId("b"), ItemKind.Video, movie.name, runtime = 20.minutes.ticks, userData = UserData(resumePosition = 7.minutes.ticks))
+        val third = GenericItem(ItemId("a"), ItemKind.Video, movie.name, runtime = 18.minutes.ticks)
+        h.fake.items += listOf(movie, second, third).associateBy { it.id }
+        h.fake.additionalParts[movie.id] = listOf(movie.id, second.id, second.id, Fixtures.season1.id, third.id)
+        h.signedIn()
+        val vm = detailViewModel(h, movie.id)
+        val effects = effectsOf(vm)
+        runCurrent()
+        val state = vm.state.value
+        assertEquals(listOf(movie.id, second.id, third.id), state.partQueue.map { it.id })
+        assertEquals("Resume Part 2 · 7:00", state.playLabel)
+        assertEquals("1h 3m", state.summary?.runtime)
+        vm.onIntent(DetailIntent.Play)
+        vm.onIntent(DetailIntent.PlayFromStart)
+        vm.onIntent(DetailIntent.OpenChild(state.parts.last()))
+        assertEquals(
+            listOf(
+                ScreenEffect.Play(state.parts.first(), queue = state.partQueue),
+                ScreenEffect.Play(movie, isFromStart = true, queue = state.partQueue),
+                ScreenEffect.Play(state.parts.last(), queue = state.partQueue),
+            ),
+            effects,
+        )
+        h.play(PlaybackRequest(movie), state.partQueue)
+        assertEquals(listOf(movie.id), h.fake.partRequests)
+        h.play(PlaybackRequest(state.parts.first()), state.partQueue)
+        assertEquals(7.minutes.ticks, h.players.last.plan.startAt)
+        assertEquals(StereoLayout.SideBySide, h.players.last.plan.stereo)
+        assertEquals(Projection.Equirect180, h.players.last.plan.projection)
+        h.playback.next()
+        runCurrent()
+        assertEquals(third.id, h.players.last.plan.item.id)
+    }
+
+    @Test
+    fun `a failed parts request leaves the movie playable and can be retried`() = runTest {
+        val h = ApplicationHarness(backgroundScope)
+        val movie = Fixtures.neonTide.copy(partCount = 2)
+        h.fake.items[movie.id] = movie
+        h.fake.partsError = AppError.Network("offline")
+        h.signedIn()
+        val vm = detailViewModel(h, movie.id)
+        runCurrent()
+        assertTrue(vm.state.value.canPlay)
+        assertTrue(vm.state.value.partsError != null)
+        h.play(PlaybackRequest(movie))
+        assertEquals(movie.id, h.players.last.plan.item.id)
+        h.fake.partsError = null
+        h.fake.additionalParts[movie.id] = listOf(Fixtures.glassOrbit3D.id)
+        vm.onIntent(DetailIntent.Retry)
+        runCurrent()
+        assertNull(vm.state.value.partsError)
+        assertEquals(2, vm.state.value.partQueue.size)
+    }
+
     @Test
     fun `series detail plays the first unwatched episode and queues the rest`() = runTest {
         val h = ApplicationHarness(backgroundScope)

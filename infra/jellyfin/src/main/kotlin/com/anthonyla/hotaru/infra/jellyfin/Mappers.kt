@@ -145,6 +145,8 @@ internal object Mappers {
                 id, name, dto.overview, images, userData, runtime, dto.productionYear,
                 dto.communityRating, dto.officialRating, genres, people,
                 taglines = dto.taglines.orEmpty(), video3DFormat = video3D(dto.video3dFormat),
+                partCount = dto.partCount ?: 1,
+                mediaSourceName = dto.mediaSources?.firstOrNull()?.name,
             )
             BaseItemKind.SERIES -> Series(
                 id, name, dto.overview, images, userData, runtime, dto.productionYear,
@@ -159,11 +161,13 @@ internal object Mappers {
                 dto.communityRating, dto.officialRating, genres, people,
                 seriesId = dto.seriesId?.itemId(), seriesName = dto.seriesName, seasonId = dto.seasonId?.itemId(),
                 indexNumber = dto.indexNumber, indexNumberEnd = dto.indexNumberEnd, parentIndexNumber = dto.parentIndexNumber,
+                partCount = dto.partCount ?: 1,
             )
             else -> GenericItem(
                 id, kind(dto.type), name, dto.overview, images, userData, runtime, dto.productionYear,
                 dto.communityRating, dto.officialRating, genres, people,
                 isFolder = dto.isFolder ?: false,
+                partCount = dto.partCount ?: 1,
             )
         }
     }

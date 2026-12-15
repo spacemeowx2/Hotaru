@@ -14,14 +14,17 @@ import com.anthonyla.hotaru.application.success
 import com.anthonyla.hotaru.domain.ExternalSubtitle
 import com.anthonyla.hotaru.domain.MediaItem
 import com.anthonyla.hotaru.domain.MediaSource
+import com.anthonyla.hotaru.domain.Movie
 import com.anthonyla.hotaru.domain.PlaybackPlan
 import com.anthonyla.hotaru.domain.PlayMethod
+import com.anthonyla.hotaru.domain.Projection
 import com.anthonyla.hotaru.domain.ResumePolicy
 import com.anthonyla.hotaru.domain.StereoRules
 import com.anthonyla.hotaru.domain.SubtitleChoice
 import com.anthonyla.hotaru.domain.SubtitleDelivery
 import com.anthonyla.hotaru.domain.Ticks
 import com.anthonyla.hotaru.domain.TrackRules
+import com.anthonyla.hotaru.domain.VideoPart
 import jakarta.inject.Inject
 
 data class PlaybackRequest(
@@ -80,8 +83,13 @@ class PreparePlayback @Inject constructor(
                 is PlaybackInfoResult.Refused -> return@flatMap AppError.PlaybackUnsupported.Refused(result.reason).failure()
                 is PlaybackInfoResult.Playable -> result
             }
-            val source = info.sources.filter { it.isLocalFile }.ifEmpty { info.sources }.firstOrNull()
+            val selected = info.sources.firstOrNull { it.isLocalFile } ?: info.sources.firstOrNull()
                 ?: return@flatMap AppError.PlaybackUnsupported.NoSource.failure()
+            val part = item as? VideoPart
+            // Jellyfin can expose additional files as plain Videos without the movie's 3D format.
+            val source = if (part != null && selected.video3DFormat == null) selected.copy(video3DFormat = part.fallbackFormat) else selected
+            fun projection(name: String) = StereoRules.projectionFor(name, source.videoStream?.width, source.videoStream?.height)
+            val detected = projection(source.name ?: part?.video?.name ?: item.name)
 
             val transcodingUrl = source.transcodingUrl
             val method: PlayMethod
@@ -109,7 +117,9 @@ class PreparePlayback @Inject constructor(
                 startAt = startAt,
                 playSessionId = info.playSessionId,
                 externalSubtitles = external,
-                detectedProjection = StereoRules.projectionFor(source.name ?: item.name, source.videoStream?.width, source.videoStream?.height),
+                detectedProjection = if (part != null && detected == Projection.Rectilinear) {
+                    part.fallbackProjection ?: projection((part.parent as? Movie)?.mediaSourceName ?: part.parent.name)
+                } else detected,
                 isFlatChosen = request.choice.isFlat,
             ).success()
         }

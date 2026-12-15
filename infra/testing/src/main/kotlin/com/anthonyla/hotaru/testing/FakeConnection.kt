@@ -62,6 +62,9 @@ class FakeServer {
     var version = ServerVersion(12, 2, 0)
     val items: MutableMap<ItemId, MediaItem> = Fixtures.all.associateBy { it.id }.toMutableMap()
     val parents: MutableMap<ItemId, ItemId> = Fixtures.parents.toMutableMap()
+    val additionalParts = mutableMapOf<ItemId, List<ItemId>>()
+    val partRequests = mutableListOf<ItemId>()
+    var partsError: AppError? = null
     val users = listOf(PublicUser(UserId("user-quest"), "Quest", avatarUrl = null), PublicUser(UserId("user-guest"), "Guest", avatarUrl = null))
     val passwords = mapOf("Quest" to "quest", "Guest" to "guest")
     var quickConnectState: Outcome<QuickConnectState> = QuickConnectState.Pending.success()
@@ -205,6 +208,11 @@ private class FakeServerConnection(
         override suspend fun item(id: ItemId): Outcome<MediaItem> = authed {
             delay(fake.itemDelay)
             fake.items[id] ?: fail(AppError.NotFound)
+        }
+        override suspend fun additionalParts(id: ItemId): Outcome<List<MediaItem>> = authed {
+            fake.partRequests += id
+            fake.partsError?.let { fail(it) }
+            fake.additionalParts[id].orEmpty().mapNotNull { fake.items[it] }
         }
         override suspend fun resume(limit: Int): Outcome<List<MediaItem>> = authed { fake.items.values.filter { it.userData?.resumePosition != null }.take(limit) }
         override suspend fun nextUp(limit: Int): Outcome<List<MediaItem>> = authed {

@@ -3,6 +3,7 @@ package com.anthonyla.hotaru.application.playback
 import com.anthonyla.hotaru.application.AppError
 import com.anthonyla.hotaru.application.failure
 import com.anthonyla.hotaru.application.flatMap
+import com.anthonyla.hotaru.application.library.partsFor
 import com.anthonyla.hotaru.application.logFailure
 import com.anthonyla.hotaru.application.map
 import com.anthonyla.hotaru.application.onFailure
@@ -26,6 +27,7 @@ import com.anthonyla.hotaru.domain.MediaItem
 import com.anthonyla.hotaru.domain.PlaybackPlan
 import com.anthonyla.hotaru.domain.SubtitleChoice
 import com.anthonyla.hotaru.domain.Ticks
+import com.anthonyla.hotaru.domain.VideoPart
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -157,13 +159,24 @@ class PlaybackCoordinator @Inject constructor(
     private suspend fun StartScope.playNew(active: ActiveSession, request: PlaybackRequest, queue: List<MediaItem>): Outcome<PlaySession> {
         unattendedAutoplays = 0
         show(request.item)
+        val tail = queue.dropWhile { it.id != request.item.id }.drop(1)
+        val following = withParts(active, request.item, tail)
         return prepare(active, request).flatMap { plan ->
             remaining.clear()
-            remaining.addAll(queue.asSequence().dropWhile { it.id != request.item.id }.drop(1))
+            remaining.addAll(following)
             stopCurrent()
             _tuning.value = PlaybackTuning()
             startPlan(plan, active)
         }
+    }
+
+    // Detail already supplied the parts. Home, casts and items reached later in a queue may not have them yet.
+    private suspend fun withParts(active: ActiveSession, item: MediaItem, tail: List<MediaItem>): List<MediaItem> {
+        if (item.partCount < 2 || (tail.firstOrNull() as? VideoPart)?.parent?.id == item.id) return tail
+        val result = active.connection.library.partsFor(item)
+        result.logFailure(logger, TAG, "additional parts")
+        val parts = result.getOrNull().orEmpty()
+        return parts + tail.dropWhile { queued -> parts.any { it.id == queued.id } }
     }
 
     private inner class StartScope(val cause: StartCause) {
@@ -345,7 +358,7 @@ class PlaybackCoordinator @Inject constructor(
                 is Outcome.Success -> following.value ?: return closeUnlessImmersive()
             }
         }
-        val isWanted = upNextChosen(next)
+        val isWanted = next is VideoPart || upNextChosen(next)
         if (!isWanted) return mutex.withLock { if (_current.value === ended) closeUnlessImmersive() }
         runStart(StartCause.Next) { if (_current.value === ended) playNext(ended, next) }
     }
@@ -383,9 +396,18 @@ class PlaybackCoordinator @Inject constructor(
     private suspend fun StartScope.playNext(current: PlaySession, next: MediaItem) {
         remaining.removeFirstOrNull()
         show(next)
+        if (next.partCount > 1) {
+            val following = withParts(current.owner, next, remaining.toList())
+            remaining.clear()
+            remaining.addAll(following)
+        }
         val choice = ViewingChoice(current.selection.value?.let { PlayedTracks(current.plan.source, it) }, isFlat = stage.state.value.isInWindow)
+        val item = if (next is VideoPart) next.copy(
+            fallbackFormat = current.plan.source.video3DFormat ?: next.fallbackFormat,
+            fallbackProjection = current.plan.detectedProjection,
+        ) else next
         stopCurrent()
-        prepare(current.owner, PlaybackRequest(next, startAt = Ticks.ZERO, choice = choice))
+        prepare(current.owner, PlaybackRequest(item, startAt = Ticks.ZERO, choice = choice))
             .flatMap { startPlan(it, current.owner) }
             .onFailure { close(); _failures.tryEmit(PlayFailure(cause, it)) }
     }
@@ -396,8 +418,9 @@ class PlaybackCoordinator @Inject constructor(
 
     private suspend fun itemAfter(owner: ActiveSession, item: MediaItem): Outcome<MediaItem?> {
         remaining.firstOrNull()?.let { return it.success() }
-        val seriesId = (item as? Episode)?.seriesId ?: return null.success()
-        return owner.connection.library.episodes(seriesId).map { it.itemAfter(item.id) }
+        val episode = ((item as? VideoPart)?.parent ?: item) as? Episode ?: return null.success()
+        val seriesId = episode.seriesId ?: return null.success()
+        return owner.connection.library.episodes(seriesId).map { it.itemAfter(episode.id) }
     }
 
     suspend fun setImmersive(immersive: Boolean): Outcome<Unit> = mutex.withLock {

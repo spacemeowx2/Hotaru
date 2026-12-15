@@ -50,6 +50,7 @@ sealed interface MediaItem {
     val genres: List<String>
     val people: List<Person>
     val isFolder: Boolean
+    val partCount: Int get() = 1
 
     val isPlayable: Boolean get() = !isFolder && kind in ItemKind.playableKinds
     val isFavorite: Boolean get() = userData?.isFavorite == true
@@ -70,6 +71,8 @@ data class Movie(
     override val people: List<Person> = emptyList(),
     val taglines: List<String> = emptyList(),
     val video3DFormat: Video3DFormat? = null,
+    override val partCount: Int = 1,
+    val mediaSourceName: String? = null,
 ) : MediaItem {
     override val kind: ItemKind get() = ItemKind.Movie
     override val isFolder: Boolean get() = false
@@ -127,6 +130,7 @@ data class Episode(
     val indexNumber: Int? = null,
     val indexNumberEnd: Int? = null,
     val parentIndexNumber: Int? = null,
+    override val partCount: Int = 1,
 ) : MediaItem {
     override val kind: ItemKind get() = ItemKind.Episode
     override val isFolder: Boolean get() = false
@@ -146,7 +150,20 @@ data class GenericItem(
     override val genres: List<String> = emptyList(),
     override val people: List<Person> = emptyList(),
     override val isFolder: Boolean = false,
+    override val partCount: Int = 1,
 ) : MediaItem
+
+/** A continuation has its own Jellyfin id, streams and progress, but belongs to the same title. */
+data class VideoPart(
+    val parent: MediaItem,
+    val number: Int,
+    val video: MediaItem,
+    val fallbackFormat: Video3DFormat? = (video as? Movie)?.video3DFormat ?: (parent as? Movie)?.video3DFormat,
+    val fallbackProjection: Projection? = null,
+) : MediaItem by video {
+    override val name: String get() = "${parent.name} · Part $number"
+    override val partCount: Int get() = 1
+}
 
 fun MediaItem.withUserData(data: UserData): MediaItem = when (this) {
     is Movie -> copy(userData = data)
@@ -154,6 +171,7 @@ fun MediaItem.withUserData(data: UserData): MediaItem = when (this) {
     is Series -> copy(userData = data)
     is Season -> copy(userData = data)
     is GenericItem -> copy(userData = data)
+    is VideoPart -> copy(video = video.withUserData(data))
 }
 
 fun <T : MediaItem> List<T>.itemAfter(id: ItemId): T? = zipWithNext().firstOrNull { (prev, _) -> prev.id == id }?.second

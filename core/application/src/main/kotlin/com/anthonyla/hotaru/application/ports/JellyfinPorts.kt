@@ -72,6 +72,7 @@ interface LibraryGateway {
     suspend fun items(query: ItemQuery): Outcome<Page<MediaItem>>
     suspend fun itemsInOrder(ids: List<ItemId>): Outcome<List<MediaItem>>
     suspend fun item(id: ItemId): Outcome<MediaItem>
+    suspend fun additionalParts(id: ItemId): Outcome<List<MediaItem>>
     suspend fun resume(limit: Int): Outcome<List<MediaItem>>
     suspend fun nextUp(limit: Int): Outcome<List<MediaItem>>
     suspend fun latest(viewId: ItemId, limit: Int): Outcome<List<MediaItem>>

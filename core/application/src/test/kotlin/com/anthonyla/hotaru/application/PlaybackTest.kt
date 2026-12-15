@@ -13,14 +13,19 @@ import com.anthonyla.hotaru.application.ports.SegmentAction
 import com.anthonyla.hotaru.application.ports.ServerEvent
 import com.anthonyla.hotaru.application.ports.VideoRenderTarget
 import com.anthonyla.hotaru.application.stage.ViewerPresence
+import com.anthonyla.hotaru.domain.GenericItem
 import com.anthonyla.hotaru.domain.ItemId
+import com.anthonyla.hotaru.domain.ItemKind
 import com.anthonyla.hotaru.domain.MediaSourceId
+import com.anthonyla.hotaru.domain.Movie
 import com.anthonyla.hotaru.domain.PlaySessionId
 import com.anthonyla.hotaru.domain.Projection
+import com.anthonyla.hotaru.domain.StereoLayout
 import com.anthonyla.hotaru.domain.SubtitleChoice
 import com.anthonyla.hotaru.domain.Ticks
 import com.anthonyla.hotaru.domain.ticks
 import com.anthonyla.hotaru.domain.UserData
+import com.anthonyla.hotaru.domain.Video3DFormat
 import com.anthonyla.hotaru.testing.ApplicationHarness
 import com.anthonyla.hotaru.testing.FakeMediaPlayer
 import com.anthonyla.hotaru.testing.Fixtures
@@ -438,6 +443,75 @@ class PlaybackTest {
         player.position.value = 45.seconds.ticks; runCurrent()
         assertNull(session.activeSegment.value)
         assertEquals(45.seconds.ticks, player.position.value)
+    }
+
+    @Test
+    fun `parts keep the cinema, report their own ids, and only count down for the next title`() = runTest {
+        val h = ApplicationHarness(backgroundScope)
+        val movie = Movie(ItemId("walk"), "Coastal Walk [vr180]", video3DFormat = Video3DFormat.HalfSideBySide, partCount = 3)
+        val second = GenericItem(ItemId("b"), ItemKind.Video, "Coastal Walk", userData = UserData(resumePosition = 5.minutes.ticks))
+        val third = GenericItem(ItemId("a"), ItemKind.Video, "Coastal Walk")
+        val ids = listOf(movie.id, second.id, third.id)
+        h.fake.items += listOf(movie, second, third).associateBy { it.id }
+        h.fake.additionalParts[movie.id] = ids.drop(1)
+        h.signedIn()
+        h.play(PlaybackRequest(movie), listOf(movie, Fixtures.neonTide))
+        runCurrent()
+        for (id in ids) {
+            val plan = h.players.last.plan
+            assertEquals(id, plan.item.id)
+            assertEquals(Ticks.ZERO, plan.startAt)
+            assertEquals(StereoLayout.SideBySide, plan.stereo)
+            assertEquals(Projection.Equirect180, plan.projection)
+            assertTrue(h.stage.state.value.isImmersive)
+            assertNull(h.playback.upNext.value)
+            h.players.last.state.value = PlayerState.Ended
+            runCurrent()
+        }
+        assertEquals(UpNext.Countdown(Fixtures.neonTide, 10.seconds), h.playback.upNext.value)
+        h.playback.stop()
+        runCurrent()
+        for (event in listOf("start", "stopped")) {
+            val reports = h.fake.reports.filter { it.first == event }.map { it.second }
+            assertEquals(ids, reports.map { it.itemId })
+            assertEquals(ids.map { MediaSourceId("src-${it.value}") }, reports.map { it.mediaSourceId })
+        }
+    }
+
+    @Test
+    fun `a cast expands a later movie once even when the sender includes its videos`() = runTest {
+        val h = ApplicationHarness(backgroundScope)
+        val movie = Fixtures.neonTide.copy(partCount = 2)
+        val extra = Fixtures.glassOrbit3D
+        h.fake.items[movie.id] = movie
+        h.fake.additionalParts[movie.id] = listOf(extra.id)
+        h.signedIn()
+        val ids = listOf(Fixtures.auroraDrift.id, movie.id, extra.id, Fixtures.episodes.first().id)
+        h.playback.play(ids, 0) { PlaybackRequest(it) }
+        runCurrent()
+        assertTrue(h.fake.partRequests.isEmpty())
+        repeat(3) { h.playback.next(); runCurrent() }
+        assertEquals(ids, h.fake.playbackInfoRequests.map { it.itemId })
+        assertEquals(listOf(movie.id), h.fake.partRequests)
+    }
+
+    @Test
+    fun `a split episode respects autoplay and finds the next episode after its last part`() = runTest {
+        val h = ApplicationHarness(backgroundScope)
+        val first = Fixtures.episodes.first().copy(partCount = 2)
+        val video = Fixtures.neonTide
+        h.fake.additionalParts[first.id] = listOf(video.id)
+        h.signedIn()
+        h.settings.update { it.copy(isAutoplayEnabled = false) }
+        h.play(PlaybackRequest(first))
+        h.players.last.state.value = PlayerState.Ended
+        runCurrent()
+        assertNull(h.playback.current.value)
+        h.play(PlaybackRequest(first))
+        h.playback.next(); runCurrent()
+        assertEquals(video.id, h.players.last.plan.item.id)
+        h.playback.next(); runCurrent()
+        assertEquals(Fixtures.episodes[1].id, h.players.last.plan.item.id)
     }
 
     @Test

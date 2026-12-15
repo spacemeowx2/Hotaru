@@ -187,6 +187,10 @@ internal class JellyfinLibraryGateway(private val api: ApiClient) : LibraryGatew
 
     override suspend fun item(id: ItemId): Outcome<MediaItem> = sdk { Mappers.item(api.libraryApi.getItem(id.uuid()).content) }
 
+    override suspend fun additionalParts(id: ItemId): Outcome<List<MediaItem>> = sdk {
+        api.videoApi.getAdditionalPart(id.uuid()).content.items.map(Mappers::item)
+    }
+
     override suspend fun resume(limit: Int): Outcome<List<MediaItem>> = sdk {
         api.libraryApi.getResumeItems(GetResumeItemsRequest(limit = limit, fields = HOME_FIELDS, imageTypeLimit = IMAGE_TYPE_LIMIT, includeItemTypes = ItemKind.playableKinds.map(Mappers::sdkKind)))
             .content.items.map(Mappers::item)

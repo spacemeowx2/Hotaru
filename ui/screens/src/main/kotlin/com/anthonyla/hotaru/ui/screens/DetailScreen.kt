@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -28,9 +29,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import com.anthonyla.hotaru.domain.DisplayTitles
 import com.anthonyla.hotaru.domain.Episode
 import com.anthonyla.hotaru.domain.ItemId
 import com.anthonyla.hotaru.domain.MediaItem
+import com.anthonyla.hotaru.domain.ResumePolicy
 import com.anthonyla.hotaru.domain.Season
 import com.anthonyla.hotaru.presentation.library.DetailIntent
 import com.anthonyla.hotaru.presentation.library.DetailViewModel
@@ -82,6 +85,10 @@ internal fun DetailScreen(vm: DetailViewModel, onBack: () -> Unit) {
             }
             item(key = "header") { DetailHeader(item, summary, state.playLabel, state.canPlay, state.canPlayFromStart, state.isFavorite, state.isPlayed, padding, vm::onIntent) }
             state.userDataError?.let { item(key = "userDataError") { ErrorLine(it, Modifier.padding(horizontal = HotaruDimens.gutter)) } }
+            state.partsError?.let { item(key = "partsError") { ErrorLine(it, Modifier.padding(horizontal = HotaruDimens.gutter), onRetry = { vm.onIntent(DetailIntent.Retry) }) } }
+            if (state.parts.isNotEmpty()) {
+                item(key = "parts") { PartPicker(state.partQueue) { vm.onIntent(DetailIntent.OpenChild(it)) } }
+            }
             if (state.seasons.isNotEmpty()) {
                 item(key = "seasons") { SeasonTabs(state.seasons, state.selectedSeasonId) { vm.onIntent(DetailIntent.SelectSeason(it.id)) } }
             }
@@ -126,6 +133,18 @@ private fun DetailHeader(
                 item.overview?.let { Text(it, style = SpatialTheme.typography.body1, modifier = Modifier.widthIn(max = HotaruDimens.readingWidth)) }
                 summary.cast?.let { Text(it, style = SpatialTheme.typography.body2, color = HotaruColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             }
+        }
+    }
+}
+
+@Composable
+private fun PartPicker(parts: List<MediaItem>, onPlay: (MediaItem) -> Unit) {
+    LazyRow(contentPadding = PaddingValues(horizontal = HotaruDimens.gutter), horizontalArrangement = Arrangement.spacedBy(HotaruDimens.targetGap)) {
+        itemsIndexed(parts, key = { _, part -> part.id.value }) { index, part ->
+            val resume = ResumePolicy.resumePoint(part)
+            val time = if (resume != null) "Resume ${DisplayTitles.clock(resume)}" else part.runtime?.let(DisplayTitles::clock)
+            val label = listOfNotNull("Part ${index + 1}", time).joinToString(" · ")
+            SecondaryButton(label, { onPlay(part) }, leading = { Icon(SpatialIcons.Regular.Play, null) })
         }
     }
 }
