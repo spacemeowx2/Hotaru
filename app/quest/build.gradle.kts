@@ -13,6 +13,9 @@ android {
     }
     defaultConfig {
         applicationId = "com.anthonyla.hotaru.quest"
+        val partsBuild = providers.gradleProperty("hotaru.parts").orNull.toBoolean()
+        if (partsBuild) applicationIdSuffix = ".parts"
+        manifestPlaceholders["appLabel"] = if (partsBuild) "Hotaru Parts" else "Hotaru"
         minSdk = HotaruBuild.MIN_SDK
         // The Horizon Store accepts no higher for an app with an immersive activity.
         //noinspection OldTargetApi

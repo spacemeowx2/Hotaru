@@ -59,6 +59,8 @@ Hotaru needs a Meta Quest 3 or 3S on Horizon OS v69 or newer, and a Jellyfin ser
 
 To sideload instead, download `hotaru-<version>.apk` from the [latest release](https://github.com/Anthonyy232/Hotaru/releases/latest). With developer mode on and the headset connected over USB, install it with `adb install -r hotaru-<version>.apk`, or use a sideloading tool such as SideQuest.
 
+To try this fork alongside the official app, build **Hotaru Parts** with `./gradlew -Photaru.parts=true :app:quest:assembleDebug` and install `app/quest/build/outputs/apk/debug/quest-debug.apk`. It keeps a separate sign-in and settings.
+
 ## Feedback
 
 Report bugs in [issues](https://github.com/Anthonyy232/Hotaru/issues) and suggest features in [Discussions](https://github.com/Anthonyy232/Hotaru/discussions).
